@@ -1,4 +1,4 @@
-# Setup Guide - Order Fulfillment System PoC
+# Setup Guide - Order Fulfillment System
 
 Complete instructions for setting up the Order Fulfillment System on your local machine.
 
@@ -479,9 +479,9 @@ docker-compose down --rmi all
 
 After successful setup:
 
-1. **Read the Demo Guide**: [POC_NOTES.md](POC_NOTES.md) - Complete demo script with talking points
+1. **Quick Start**: [QUICKSTART.md](QUICKSTART.md) - Get running in 5 minutes
 2. **Understand the Architecture**: [ARCHITECTURE.md](ARCHITECTURE.md) - System design and components
-3. **Quick Reference**: [QUICKSTART.md](QUICKSTART.md) - Quick commands and tips
+3. **Quick Reference**: [QUICK_REFERENCE.md](QUICK_REFERENCE.md) - Command cheat sheet
 4. **When Done**: [TEARDOWN.md](TEARDOWN.md) - Clean shutdown instructions
 
 ---

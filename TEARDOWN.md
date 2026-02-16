@@ -1,25 +1,36 @@
-# Teardown Guide - Order Fulfillment System PoC
+# Teardown Guide - Order Fulfillment System
 
 Instructions for properly shutting down the Order Fulfillment System and cleaning up resources.
 
-## 🛑 Quick Teardown (Automated)
+## Quick Teardown (Automated)
 
-### Option 1: Use the Teardown Script
+### Option 1: Stop Services (Keep Data)
 
 ```bash
-cd /Users/ut/workspace/temporal/order-fulfillment
+cd /Users/ut/workspace/temporal/temporal-order-fulfillment
 ./teardown.sh
 ```
 
 This will:
-1. Stop the worker gracefully
-2. Stop all Docker containers
-3. Optionally remove volumes (data)
-4. Show cleanup status
+1. Stop Docker containers (Temporal, PostgreSQL)
+2. Keep data volumes for later use
+3. Display cleanup status
+
+### Option 2: Complete Cleanup (Remove All Data)
+
+```bash
+./teardown.sh --clean
+```
+
+This will:
+1. Stop all Docker containers
+2. Remove all volumes and data
+3. Clean up Docker networks
+4. Provide a fresh start for next run
 
 ---
 
-## 📝 Manual Teardown Steps
+## Manual Teardown Steps
 
 ### Step 1: Stop the Worker
 
@@ -34,10 +45,11 @@ In the terminal where the worker is running:
 # "Worker stopped successfully"
 ```
 
-**Why this matters**: Graceful shutdown allows the worker to:
-- Complete currently executing activities
-- Release database connections
-- Clean up Temporal connections
+**Why graceful shutdown matters**: 
+- Completes currently executing activities
+- Releases database connections properly
+- Cleans up Temporal connections
+- Ensures workflow state is persisted
 
 ### Step 2: Stop Docker Containers
 
@@ -48,417 +60,375 @@ docker-compose down
 # Expected output:
 # Stopping temporal-web ... done
 # Stopping temporal-server ... done
-# Stopping order-fulfillment-postgres ... done
+# Stopping postgres ... done
 # Removing temporal-web ... done
 # Removing temporal-server ... done
-# Removing order-fulfillment-postgres ... done
-# Removing network order-fulfillment_order-fulfillment-network ... done
+# Removing postgres ... done
 ```
 
-### Step 3: Verify All Containers Stopped
+**What this does**:
+- Stops all running containers
+- Removes container instances
+- **Preserves** data volumes (database, Temporal history)
+- **Preserves** Docker networks
+
+### Step 3: Clean Up Volumes (Optional)
+
+To remove all data:
 
 ```bash
-# Check no containers are running
-docker-compose ps
-
-# Should show:
-# NAME   COMMAND   SERVICE   STATUS   PORTS
-# (empty)
-```
-
----
-
-## 🗑️ Complete Cleanup (Remove All Data)
-
-### Remove Docker Volumes (Database Data)
-
-⚠️ **Warning**: This will delete all data including:
-- Workflow history
-- Database records (inventory, payments, shipments)
-- Temporal execution history
-
-```bash
-# Stop containers and remove volumes
+# Remove volumes (deletes all data!)
 docker-compose down -v
 
-# Verify volumes are removed
-docker volume ls | grep order-fulfillment
-# Should return nothing
+# Or manually remove specific volumes
+docker volume rm temporal-order-fulfillment_postgres-data
+docker volume rm temporal-order-fulfillment_temporal-data
 ```
 
-### Remove Docker Images (Optional)
-
-This frees up disk space by removing downloaded images:
-
-```bash
-# Remove all images for this project
-docker-compose down --rmi all
-
-# Or manually remove specific images
-docker images | grep temporal
-docker images | grep postgres
-
-docker rmi temporalio/auto-setup:latest
-docker rmi temporalio/ui:latest
-docker rmi postgres:15-alpine
-```
-
-### Clean Maven Build Artifacts
-
-```bash
-# Remove compiled classes and JARs
-./mvnw clean
-
-# Remove all downloaded dependencies (optional)
-rm -rf ~/.m2/repository/io/temporal
-```
+**Warning**: This permanently deletes:
+- PostgreSQL database (inventory, payments, shipments)
+- Temporal workflow history
+- All execution logs
 
 ---
 
-## 🔄 Partial Teardown Scenarios
+## Partial Teardown Scenarios
 
-### Scenario 1: Restart Just the Worker
+### Scenario 1: Restart Only the Worker
 
 ```bash
-# Stop worker: Ctrl+C in worker terminal
+# Stop worker: Ctrl+C
+# Leave Docker containers running
+
+# Rebuild and restart worker
+./mvnw clean package && ./mvnw spring-boot:run
+```
+
+**Use case**: Code changes to workflow or activity implementations
+
+### Scenario 2: Restart Only Database
+
+```bash
+# Stop worker: Ctrl+C
+
+# Restart PostgreSQL
+docker-compose restart postgres
 
 # Restart worker
 ./mvnw spring-boot:run
 ```
 
-**Use when**: You made code changes and want to test them.
+**Use case**: Database connection issues or configuration changes
 
-### Scenario 2: Restart All Services (Keep Data)
+### Scenario 3: Restart Temporal Server
 
 ```bash
-# Stop containers but keep data
-docker-compose down
+# Stop worker: Ctrl+C
 
-# Start containers with existing data
-docker-compose up -d
+# Restart Temporal services
+docker-compose restart temporal temporal-web
 
-# Wait for services to be ready
-sleep 10
+# Wait 30 seconds for Temporal to initialize
 
 # Restart worker
 ./mvnw spring-boot:run
 ```
 
-**Use when**: 
-- System is behaving oddly
-- Need to free up memory
-- Updating Docker Desktop
-
-### Scenario 3: Reset Database Only
-
-```bash
-# Stop everything
-docker-compose down
-
-# Remove only the PostgreSQL volume
-docker volume rm order-fulfillment_postgres_data
-
-# Restart everything (database will be recreated)
-./start.sh
-./mvnw spring-boot:run
-```
-
-**Use when**: You want fresh database data but keep Temporal history.
-
-### Scenario 4: Reset Temporal Only
-
-```bash
-# Stop containers
-docker-compose down
-
-# Remove Temporal data (SQLite)
-docker volume ls | grep temporal
-
-# Restart
-docker-compose up -d
-
-# Restart worker
-./mvnw spring-boot:run
-```
-
-**Use when**: You want to clear workflow history but keep database data.
+**Use case**: Temporal server issues or to reset task queues
 
 ---
 
-## 🧹 Deep Clean (Complete System Reset)
+## Kubernetes Teardown
 
-To completely remove everything and start fresh:
+### Remove Application
 
 ```bash
-# 1. Stop worker (Ctrl+C)
+# Delete all resources
+kubectl delete -f k8s/ -n order-fulfillment
 
-# 2. Stop and remove containers, volumes, networks
-docker-compose down -v --remove-orphans
-
-# 3. Remove Docker images
-docker-compose down --rmi all
-
-# 4. Clean Maven cache
-./mvnw clean
-rm -rf target/
-
-# 5. Verify nothing is running
-docker ps -a | grep -E "temporal|postgres|order"
-# Should return nothing
-
-# 6. Verify no volumes exist
-docker volume ls | grep -E "temporal|order-fulfillment"
-# Should return nothing
-
-# 7. Fresh start
-./start.sh
+# Or delete specific resources
+kubectl delete deployment order-fulfillment-worker -n order-fulfillment
+kubectl delete service order-fulfillment-service -n order-fulfillment
+kubectl delete hpa order-fulfillment-hpa -n order-fulfillment
 ```
+
+### Remove Database (If using in-cluster PostgreSQL)
+
+```bash
+# Helm-managed PostgreSQL
+helm uninstall postgres -n order-fulfillment
+
+# Or delete PVC
+kubectl delete pvc data-postgres-0 -n order-fulfillment
+```
+
+### Remove Namespace
+
+```bash
+# Delete entire namespace (removes all resources)
+kubectl delete namespace order-fulfillment
+```
+
+**Warning**: This removes all resources in the namespace including:
+- Deployments
+- Services
+- ConfigMaps
+- Secrets
+- PersistentVolumeClaims
 
 ---
 
-## ✅ Verification After Teardown
+## AWS EKS Teardown
 
-### Verify Ports Are Released
+### Step 1: Delete Application
 
 ```bash
-# Check if ports are still in use
-lsof -i :5432  # PostgreSQL
-lsof -i :7233  # Temporal
-lsof -i :8080  # Temporal Web UI
-lsof -i :8081  # Worker
-
-# All should return empty (no output)
+kubectl delete -f k8s/ -n order-fulfillment
 ```
 
-### Verify Docker Resources
+### Step 2: Delete RDS Instance
+
+```bash
+# Create final snapshot (recommended)
+aws rds create-db-snapshot \
+  --db-instance-identifier order-fulfillment-db \
+  --db-snapshot-identifier order-fulfillment-final-snapshot
+
+# Delete RDS instance
+aws rds delete-db-instance \
+  --db-instance-identifier order-fulfillment-db \
+  --skip-final-snapshot  # Or omit to create automatic snapshot
+```
+
+### Step 3: Delete ECR Repository
+
+```bash
+# Delete repository and all images
+aws ecr delete-repository \
+  --repository-name order-fulfillment-worker \
+  --force \
+  --region us-west-2
+```
+
+### Step 4: Delete EKS Cluster
+
+```bash
+# This will delete the cluster and all node groups
+eksctl delete cluster \
+  --name order-fulfillment-cluster \
+  --region us-west-2
+```
+
+**Note**: This takes ~10 minutes and will:
+- Delete all worker nodes
+- Delete the EKS control plane
+- Remove associated VPC resources
+- Clean up load balancers
+- Remove security groups
+
+---
+
+## Verification Steps
+
+After teardown, verify cleanup:
+
+### Local Docker
 
 ```bash
 # Check containers
-docker ps -a
-# Should not show: order-fulfillment-postgres, temporal-server, temporal-web
+docker ps -a | grep order-fulfillment
+# Should return nothing
 
 # Check volumes
-docker volume ls
-# Should not show: order-fulfillment_postgres_data
+docker volume ls | grep order-fulfillment
+# Should return nothing (if volumes were removed)
 
 # Check networks
-docker network ls
-# Should not show: order-fulfillment_order-fulfillment-network
-
-# Check disk space freed
-docker system df
+docker network ls | grep order-fulfillment
+# Should return nothing
 ```
 
-### Verify File System
+### Kubernetes
 
 ```bash
-# Check build artifacts are removed (if you ran clean)
-ls -la target/
-# Should return: "No such file or directory" or empty directory
+# Check pods
+kubectl get pods -n order-fulfillment
+# Should return: No resources found
 
-# Check no leftover processes
-ps aux | grep -E "temporal|spring-boot"
-# Should only show the grep process itself
+# Check PVCs
+kubectl get pvc -n order-fulfillment
+# Should return: No resources found
+
+# Check secrets
+kubectl get secrets -n order-fulfillment
+# Should return: No resources found (or only default)
 ```
 
----
-
-## 🚨 Emergency Shutdown
-
-If normal shutdown doesn't work:
-
-### Force Stop All Containers
+### AWS Resources
 
 ```bash
-# Force stop all containers
-docker stop $(docker ps -a -q --filter name=temporal) 2>/dev/null
-docker stop $(docker ps -a -q --filter name=postgres) 2>/dev/null
+# Check RDS instances
+aws rds describe-db-instances \
+  --query 'DBInstances[?DBInstanceIdentifier==`order-fulfillment-db`]'
+# Should return: []
 
-# Force remove all containers
-docker rm -f $(docker ps -a -q --filter name=temporal) 2>/dev/null
-docker rm -f $(docker ps -a -q --filter name=postgres) 2>/dev/null
-```
+# Check ECR repositories
+aws ecr describe-repositories \
+  --query 'repositories[?repositoryName==`order-fulfillment-worker`]'
+# Should return: []
 
-### Force Kill Worker Process
-
-```bash
-# Find the worker process
-ps aux | grep spring-boot
-
-# Kill by PID
-kill -9 <PID>
-
-# Or kill all Java processes (careful!)
-# pkill -9 java
-```
-
-### Force Free Up Ports
-
-```bash
-# Find and kill processes using required ports
-lsof -ti:5432 | xargs kill -9
-lsof -ti:7233 | xargs kill -9
-lsof -ti:8080 | xargs kill -9
-lsof -ti:8081 | xargs kill -9
-```
-
-### Nuclear Option (Complete Docker Reset)
-
-⚠️ **WARNING**: This will remove ALL Docker containers and volumes on your system, not just this project!
-
-```bash
-# Stop all containers
-docker stop $(docker ps -a -q)
-
-# Remove all containers
-docker rm $(docker ps -a -q)
-
-# Remove all volumes
-docker volume prune -f
-
-# Remove all networks
-docker network prune -f
-
-# Remove all images (optional)
-docker rmi $(docker images -q)
-
-# Restart Docker Desktop
-# macOS: Click Docker icon → Restart
+# Check EKS clusters
+eksctl get cluster --name order-fulfillment-cluster
+# Should return: No cluster found
 ```
 
 ---
 
-## 📊 Check Resource Usage
+## Troubleshooting Teardown Issues
 
-Before teardown, you can check what resources are being used:
-
-```bash
-# Check container resource usage
-docker stats --no-stream
-
-# Check disk usage by Docker
-docker system df
-
-# Check detailed disk usage
-docker system df -v
-```
-
----
-
-## 🔄 Restart After Teardown
-
-To start the system again after teardown:
+### Docker Containers Won't Stop
 
 ```bash
-# Method 1: Quick start
-./start.sh
-
-# Wait for services to be ready, then:
-./mvnw clean package
-./mvnw spring-boot:run
-
-# Method 2: Manual (see SETUP.md)
-```
-
----
-
-## 🎯 Teardown Checklist
-
-Use this checklist to ensure clean teardown:
-
-- [ ] Worker stopped gracefully (Ctrl+C, saw shutdown message)
-- [ ] Docker containers stopped (`docker-compose down`)
-- [ ] Volumes removed if desired (`docker-compose down -v`)
-- [ ] Ports are free (`lsof -i :5432`, `:7233`, `:8080`, `:8081`)
-- [ ] No Docker containers running (`docker ps`)
-- [ ] No leftover volumes (`docker volume ls`)
-- [ ] Build artifacts cleaned (`./mvnw clean`)
-- [ ] No Java processes running (`ps aux | grep java`)
-
----
-
-## 📚 Related Documentation
-
-- **[SETUP.md](SETUP.md)** - How to set up the system
-- **[QUICKSTART.md](QUICKSTART.md)** - Quick start guide
-- **[README.md](README.md)** - Project overview
-
----
-
-## 💡 Best Practices
-
-### Daily Development Workflow
-
-**Starting your day:**
-```bash
-./start.sh
-./mvnw spring-boot:run
-```
-
-**Ending your day:**
-```bash
-# Ctrl+C to stop worker
-docker-compose down  # Keep data for tomorrow
-```
-
-### Demo Preparation
-
-**Before interview:**
-```bash
-# Ensure clean state
-./teardown.sh --clean
-./start.sh
-./mvnw clean package
-```
-
-### After Interview
-
-**Clean everything:**
-```bash
-./teardown.sh --clean
-docker system prune -a -f  # Remove all unused Docker resources
-```
-
----
-
-## 🆘 Troubleshooting Teardown Issues
-
-### Issue: Containers won't stop
-
-```bash
-# Force stop
+# Force stop containers
 docker-compose kill
 
-# Then remove
+# Force remove containers
 docker-compose rm -f
+
+# If still stuck, restart Docker Desktop
 ```
 
-### Issue: Volume won't delete
+### Volumes Won't Delete
 
 ```bash
-# Force remove volume
-docker volume rm -f order-fulfillment_postgres_data
+# Check if volumes are in use
+docker ps -a --filter volume=temporal-order-fulfillment_postgres-data
 
-# If still fails, check what's using it
-docker volume inspect order-fulfillment_postgres_data
+# Stop any containers using the volume
+docker stop $(docker ps -aq --filter volume=temporal-order-fulfillment_postgres-data)
+
+# Remove volume
+docker volume rm temporal-order-fulfillment_postgres-data
 ```
 
-### Issue: Port still in use after shutdown
+### Kubernetes Resources Stuck in Terminating
 
 ```bash
-# Find the process
-lsof -i :8080
+# Force delete pod
+kubectl delete pod <pod-name> --grace-period=0 --force -n order-fulfillment
 
-# Kill it
-lsof -ti:8080 | xargs kill -9
+# Remove finalizers from PVC
+kubectl patch pvc <pvc-name> -p '{"metadata":{"finalizers":null}}' -n order-fulfillment
 
-# Wait a moment for OS to release the port
-sleep 2
+# Delete namespace stuck in terminating
+kubectl get namespace order-fulfillment -o json | \
+  jq '.spec.finalizers = []' | \
+  kubectl replace --raw "/api/v1/namespaces/order-fulfillment/finalize" -f -
+```
 
-# Verify
-lsof -i :8080  # Should return nothing
+### RDS Instance Won't Delete
+
+```bash
+# Disable deletion protection
+aws rds modify-db-instance \
+  --db-instance-identifier order-fulfillment-db \
+  --no-deletion-protection
+
+# Then delete
+aws rds delete-db-instance \
+  --db-instance-identifier order-fulfillment-db \
+  --skip-final-snapshot
+```
+
+### EKS Cluster Won't Delete
+
+```bash
+# Check for resources blocking deletion
+kubectl get all --all-namespaces
+
+# Delete all LoadBalancer services (can block VPC deletion)
+kubectl delete svc --all --all-namespaces --selector type=LoadBalancer
+
+# Force delete cluster
+eksctl delete cluster --name order-fulfillment-cluster --force
 ```
 
 ---
 
-**Clean shutdown complete! 🎉**
+## Emergency Shutdown
+
+If you need to quickly stop everything:
+
+```bash
+# Stop worker
+pkill -f "order-fulfillment"
+
+# Stop all Docker containers
+docker stop $(docker ps -aq)
+
+# Or restart Docker Desktop
+```
+
+---
+
+## Data Backup Before Teardown
+
+If you want to preserve data before cleanup:
+
+### Backup Database
+
+```bash
+# Local PostgreSQL
+docker-compose exec postgres pg_dump -U admin orderfulfillment > backup-$(date +%Y%m%d).sql
+
+# Or with docker exec
+docker exec order-fulfillment-postgres pg_dump -U admin orderfulfillment > backup-$(date +%Y%m%d).sql
+```
+
+### Backup Temporal Workflow History
+
+Temporal workflow history is stored in Temporal's database. To preserve it:
+
+```bash
+# Export workflow execution data from Temporal UI
+# Or use Temporal CLI to export specific workflows
+tctl workflow describe --workflow_id ORDER-123 --show_detail > workflow-backup.json
+```
+
+### Backup Application Logs
+
+```bash
+# Copy logs before shutdown
+cp logs/application.log logs/application-backup-$(date +%Y%m%d).log
+```
+
+---
+
+## Starting Fresh
+
+After a complete teardown, to start fresh:
+
+```bash
+# Remove any cached Maven dependencies (optional)
+rm -rf ~/.m2/repository/com/example/order-fulfillment
+
+# Remove target directory
+rm -rf target/
+
+# Start from scratch
+./start.sh
+./mvnw clean package && ./mvnw spring-boot:run
+```
+
+---
+
+## Support
+
+For teardown issues:
+- Check [Troubleshooting](#troubleshooting-teardown-issues) section
+- Review Docker logs: `docker-compose logs`
+- Check Kubernetes events: `kubectl get events -n order-fulfillment`
+
+---
+
+**Last Updated**: February 2026

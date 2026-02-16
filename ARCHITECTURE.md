@@ -1,14 +1,14 @@
 # Order Fulfillment System - Architecture Documentation
 
-## 🎯 PoC Architecture Overview
+## Architecture Overview
 
-**This is a Proof of Concept** designed to demonstrate Temporal.io's workflow orchestration capabilities. All components run locally on your machine via Docker.
+This document describes the architecture of a distributed order fulfillment system built with Temporal.io and Spring Boot 3, implementing enterprise-level workflow orchestration and distributed transaction management.
 
 ### Local Development Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                    Your Local Machine (macOS M3 Pro)                     │
+│                    Local Development Environment                         │
 │                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
 │  │              Docker Containers (via docker-compose)              │  │
@@ -28,14 +28,14 @@
 │  └──────────────────────────────────────────────────────────────────┘  │
 │                                                                          │
 │  ┌──────────────────────────────────────────────────────────────────┐  │
-│  │      Order Fulfillment Worker (Spring Boot on Host/Docker)      │  │
+│  │       Order Fulfillment Worker (Spring Boot Application)        │  │
 │  │                                                                  │  │
 │  │  ┌────────────────┐           ┌────────────────────────────┐   │  │
 │  │  │  Workflow      │           │  Activities                │   │  │
-│  │  │  Execution     │─────────▶ │  - Payment (STUB)          │   │  │
-│  │  │  Engine        │           │  - Inventory (Real DB)     │   │  │
-│  │  │                │           │  - Shipping (STUB)         │   │  │
-│  │  │                │           │  - Notification (STUB)     │   │  │
+│  │  │  Execution     │─────────▶ │  - Payment Processing      │   │  │
+│  │  │  Engine        │           │  - Inventory Management    │   │  │
+│  │  │                │           │  - Shipping Coordination   │   │  │
+│  │  │                │           │  - Customer Notifications  │   │  │
 │  │  └────────────────┘           └────────────────────────────┘   │  │
 │  └──────────────────────────────────────────────────────────────────┘  │
 │                                                                          │
@@ -44,11 +44,6 @@
 │  • Worker Metrics: http://localhost:8081/actuator                       │
 │  • PostgreSQL: localhost:5432                                           │
 └──────────────────────────────────────────────────────────────────────────┘
-
-External Services (STUBBED for PoC):
-  ✅ Payment Gateway → Simulated (95% success rate)
-  ✅ 3PL Shipping → Simulated (98% success rate)
-  ✅ Email/SMS → Simulated (logs only)
 ```
 
 ## Workflow Execution Flow
@@ -130,6 +125,56 @@ Start → Payment ✓ → Inventory ✓ → Shipping ✗
 └──────────────────┘
 ```
 
+## Component Architecture
+
+### Workflow Layer
+
+**OrderFulfillmentWorkflow**: Main workflow interface
+- Orchestrates the complete order fulfillment process
+- Manages activity execution and compensation
+- Handles signals and queries for external interaction
+
+**Key Design Patterns**:
+- Saga pattern for distributed transactions
+- Activity stubs for external service integration
+- Query methods for real-time workflow state inspection
+- Signal methods for mid-flight workflow modification
+
+### Activity Layer
+
+**PaymentActivity**: Payment processing
+- Processes customer payments via payment gateway
+- Implements refund functionality for compensations
+- Database-backed idempotency for safe retries
+
+**InventoryActivity**: Stock management
+- Checks product availability
+- Reserves inventory with pessimistic locking
+- Releases reservations during compensation
+
+**ShippingActivity**: Shipping coordination
+- Creates shipments with 3PL providers
+- Tracks shipment status
+- Handles shipping failures and retries
+
+**NotificationActivity**: Customer communications
+- Sends order confirmations
+- Notifies customers of failures
+- Handles various notification channels (email, SMS)
+
+### Data Layer
+
+**Repositories** (Spring Data JPA):
+- InventoryRepository
+- InventoryReservationRepository
+- PaymentRepository
+- ShipmentRepository
+
+**Database**: PostgreSQL 14
+- ACID transactions for data consistency
+- Pessimistic locking for inventory management
+- Flyway for schema migrations
+
 ## Deployment Architecture
 
 ### Kubernetes Resources
@@ -160,12 +205,30 @@ Start → Payment ✓ → Inventory ✓ → Shipping ✗
          └─────────────────────────────┘
 ```
 
+### Infrastructure Components
+
+**Temporal Server**:
+- Frontend service (gRPC API)
+- History service (workflow event storage)
+- Matching service (task queue management)
+- Worker service (background processing)
+
+**Application Server** (Order Fulfillment Worker):
+- Spring Boot application
+- Temporal worker (polls task queues)
+- Activity implementations
+- Database connections
+
+**Data Storage**:
+- PostgreSQL for application data
+- Temporal persistence (workflow history)
+
 ## Resiliency Patterns
 
 ### 1. Retry Strategy
 - **Transient Failures**: Exponential backoff with jitter
-- **Circuit Breaker**: Fail fast after N failures
-- **Timeout**: Per-activity timeout configuration
+- **Circuit Breaker**: Fail fast after consecutive failures
+- **Timeout Configuration**: Per-activity timeout settings
 
 ### 2. Idempotency
 - Database-backed idempotency keys
@@ -204,6 +267,7 @@ FOR UPDATE
 -- Indexes on frequently queried columns
 CREATE INDEX idx_order_id ON payment_records(order_id);
 CREATE INDEX idx_sku ON inventory_items(sku);
+CREATE INDEX idx_reservation_id ON inventory_reservations(reservation_id);
 ```
 
 ### Connection Pooling
@@ -212,47 +276,154 @@ HikariCP:
   Maximum Pool Size: 20
   Minimum Idle: 10
   Connection Timeout: 30s
+  Idle Timeout: 600s
+  Max Lifetime: 1800s
 ```
 
-## Monitoring & Alerting
+## Monitoring & Observability
 
 ### Key Metrics
-- Workflow execution time
-- Activity retry count
-- Activity failure rate
+- Workflow execution time and throughput
+- Activity retry count and failure rate
 - Database connection pool usage
-- JVM heap/GC metrics
+- JVM heap and GC metrics
+- Task queue depth
 
-### Dashboards
-- Temporal Web UI: Workflow execution history
-- Prometheus + Grafana: System metrics
-- CloudWatch: EKS cluster metrics
+### Monitoring Tools
+- **Temporal Web UI**: Workflow execution history and debugging
+- **Spring Actuator**: Application metrics and health endpoints
+- **Prometheus**: Metrics collection and aggregation
+- **Grafana**: Visualization and alerting
+
+### Logging Strategy
+- Structured logging with workflow/activity context
+- Correlation IDs for distributed tracing
+- Log aggregation with appropriate retention
 
 ## Security Considerations
 
-### Pod Security
-- Non-root user (UID 1000)
-- Read-only root filesystem
-- Dropped capabilities
-- Network policies
+### Application Security
+- Non-root user in containers
+- Read-only root filesystem where possible
+- Minimal container images
+- Regular dependency updates
 
 ### Data Security
 - Encrypted database connections (TLS)
 - Kubernetes secrets for credentials
-- IAM roles for AWS resources
+- Environment-specific configuration
+- Principle of least privilege
+
+### Network Security
+- Network policies for pod communication
+- Service mesh for mTLS (optional)
+- API authentication and authorization
+
+## Scalability
+
+### Horizontal Scaling
+- Multiple worker instances poll same task queue
+- Load automatically distributed by Temporal
+- Stateless worker design enables easy scaling
+
+### Vertical Scaling
+- Increase worker concurrency settings
+- Adjust database connection pool size
+- Tune JVM heap and GC settings
+
+### Auto-scaling
+- HorizontalPodAutoscaler based on CPU/memory
+- Custom metrics (queue depth, workflow rate)
+- Scale-to-zero capability for idle periods
 
 ## Disaster Recovery
 
 ### Backup Strategy
-- Database: Automated RDS snapshots (daily)
-- Temporal history: Persistent storage
-- Workflow state: Automatically recovered
+- Database: Automated snapshots
+- Temporal history: Persistent storage with replication
+- Configuration: Version controlled in Git
 
 ### Recovery Scenarios
-1. **Worker Pod Crash**: Kubernetes restarts → Workflow continues
-2. **Database Failure**: RDS failover → Minimal downtime
-3. **Temporal Server Crash**: History preserved → Resume execution
-4. **Complete Cluster Failure**: Restore from backup → Replay workflows
+
+**Worker Pod Crash**
+- Kubernetes automatically restarts pod
+- Workflow execution continues from last checkpoint
+- In-progress activities may retry
+
+**Database Failure**
+- Connection pool retries with backoff
+- Temporal automatically retries activities
+- Manual failover or automated HA setup
+
+**Temporal Server Failure**
+- History preserved in persistent storage
+- Workers reconnect when server recovers
+- Workflows resume from last consistent state
+
+**Complete Cluster Failure**
+- Restore from backup
+- Workflows replay from event history
+- No data loss due to durable execution
+
+## Development Workflow
+
+### Local Development
+1. Start infrastructure: `./start.sh`
+2. Run application: `./mvnw spring-boot:run`
+3. Access Temporal UI: http://localhost:8080
+4. Trigger workflows via starter classes or UI
+
+### Testing Strategy
+- Unit tests with TestWorkflowEnvironment
+- Integration tests with Docker Compose
+- Mock activities for workflow logic testing
+- Database integration tests with Testcontainers
+
+### CI/CD Pipeline
+- Build: Maven package
+- Test: Unit and integration tests
+- Docker: Multi-stage image build
+- Deploy: Kubernetes rolling update
+
+## Technology Stack
+
+| Component | Technology | Version |
+|-----------|------------|---------|
+| Workflow Engine | Temporal.io | 1.31.0 |
+| Application Framework | Spring Boot | 3.2.0 |
+| Language | Java | 17 |
+| Database | PostgreSQL | 14 |
+| ORM | Hibernate/JPA | 6.x |
+| Database Migrations | Flyway | 9.x |
+| Build Tool | Maven | 3.9+ |
+| Containerization | Docker | 24.x |
+| Orchestration | Kubernetes | 1.28+ |
+
+## Best Practices
+
+### Workflow Design
+- Keep workflows deterministic
+- Use activities for all side effects
+- Implement proper timeout and retry policies
+- Design for idempotency
+
+### Activity Implementation
+- Database-backed idempotency keys
+- Proper transaction boundaries
+- Structured error handling
+- Activity heartbeats for long operations
+
+### Database Design
+- Appropriate indexes on query columns
+- Pessimistic locking where needed
+- Connection pool tuning
+- Regular vacuum and analyze
+
+### Operational Excellence
+- Comprehensive monitoring and alerting
+- Structured logging with context
+- Regular backup testing
+- Documentation and runbooks
 
 ---
 

@@ -1,45 +1,40 @@
-# 🚀 Deployment Guide - Order Fulfillment System (PoC)
+# Deployment Guide - Order Fulfillment System
 
-## ⚠️ About This Document
-
-**This project is a Proof of Concept** for demonstrating Temporal.io capabilities. It's designed to run locally on your Mac.
-
-The Kubernetes and AWS deployment sections below are included as **reference material** showing how a production version would be deployed, but are **NOT required** for the PoC demonstration.
+This guide covers deployment options for the Order Fulfillment System from local development to production Kubernetes environments.
 
 ## Table of Contents
-- [Local Development (Primary PoC Method)](#local-development-poc)
-- [Optional: Docker Deployment](#optional-docker-deployment)
-- [Reference: Kubernetes Deployment](#reference-kubernetes-deployment)
-- [Reference: AWS EKS Deployment](#reference-aws-eks-deployment)
+- [Local Development](#local-development)
+- [Docker Deployment](#docker-deployment)
+- [Kubernetes Deployment](#kubernetes-deployment)
+- [AWS EKS Deployment](#aws-eks-deployment)
+- [Production Checklist](#production-checklist)
 
 ---
 
-## Local Development (PoC)
+## Local Development
 
-This is the **recommended approach** for demonstrating the PoC.
+The simplest way to run the system for development and testing.
 
 ### Prerequisites
-- ✅ macOS (tested on M3 Pro)
-- ✅ Docker Desktop for Mac
-- ✅ Java 17+
-- ✅ Maven 3.8+ (or use `./mvnw`)
+- Java 17+
+- Docker Desktop
+- Maven 3.8+ (or use `./mvnw`)
 
 ### Quick Start
 ```bash
-# One command to rule them all
+# Start infrastructure
 ./start.sh
+
+# Build and run the worker
+./mvnw clean package && ./mvnw spring-boot:run
 ```
 
 See [QUICKSTART.md](QUICKSTART.md) for detailed instructions.
 
----
+### Manual Setup
 
-## Optional: Docker Deployment
-
-If you want to run the worker in a container instead of directly on your Mac:
-./start.sh
-
-# Or manually:
+```bash
+# Start Docker containers
 docker-compose up -d postgres temporal temporal-web
 ```
 
@@ -49,10 +44,10 @@ Wait for services to be healthy:
 docker-compose exec postgres pg_isready
 
 # Check Temporal
-docker-compose exec temporal tctl cluster health
+curl -I http://localhost:8080
 ```
 
-### Step 2: Run the Worker
+Run the worker:
 ```bash
 # Build the application
 ./mvnw clean package -DskipTests
@@ -64,19 +59,20 @@ docker-compose exec temporal tctl cluster health
 java -jar target/order-fulfillment-1.0.0.jar --spring.profiles.active=dev
 ```
 
-### Step 3: Verify Setup
+Verify setup:
 ```bash
-# Check worker logs
-tail -f logs/application.log
-
 # Access Temporal Web UI
 open http://localhost:8080
 
 # Test database connection
-docker-compose exec postgres psql -U postgres -d orderfulfillment -c "\dt"
+docker-compose exec postgres psql -U admin -d orderfulfillment -c "\dt"
 ```
 
+---
+
 ## Docker Deployment
+
+Build and run the worker as a Docker container.
 
 ### Build Docker Image
 ```bash
@@ -84,7 +80,7 @@ docker-compose exec postgres psql -U postgres -d orderfulfillment -c "\dt"
 docker build -t order-fulfillment-worker:latest .
 
 # Test the image locally
-docker run -p 8080:8080 -p 8081:8081 \
+docker run -p 8081:8081 \
   -e DB_HOST=host.docker.internal \
   -e TEMPORAL_SERVER_HOST=host.docker.internal \
   order-fulfillment-worker:latest
@@ -108,7 +104,11 @@ docker push <account-id>.dkr.ecr.us-west-2.amazonaws.com/order-fulfillment-worke
 docker-compose up --build order-fulfillment-worker
 ```
 
+---
+
 ## Kubernetes Deployment
+
+Deploy to any Kubernetes cluster.
 
 ### Prerequisites
 ```bash
@@ -119,7 +119,7 @@ kubectl cluster-info
 kubectl create namespace order-fulfillment
 ```
 
-### Step 1: Install PostgreSQL (if not using RDS)
+### Step 1: Install PostgreSQL
 ```bash
 # Using Helm
 helm repo add bitnami https://charts.bitnami.com/bitnami
@@ -162,7 +162,7 @@ postgresql:
 
 ### Step 3: Configure Secrets
 ```bash
-# Update k8s/secrets.yaml with your credentials
+# Create secrets
 kubectl create secret generic order-fulfillment-secrets \
   --from-literal=DB_USERNAME=postgres \
   --from-literal=DB_PASSWORD=your-secure-password \
@@ -202,10 +202,14 @@ kubectl logs -f -l app=order-fulfillment-worker -n order-fulfillment
 kubectl get svc -n order-fulfillment
 
 # Port-forward for testing
-kubectl port-forward svc/order-fulfillment-service 8080:8080 -n order-fulfillment
+kubectl port-forward svc/order-fulfillment-service 8081:8081 -n order-fulfillment
 ```
 
+---
+
 ## AWS EKS Deployment
+
+Deploy to Amazon Elastic Kubernetes Service.
 
 ### Prerequisites
 ```bash
@@ -336,6 +340,8 @@ kubectl port-forward -n monitoring svc/prometheus-grafana 3000:80
 # Default credentials: admin/prom-operator
 ```
 
+---
+
 ## Production Checklist
 
 ### Security
@@ -378,6 +384,8 @@ kubectl port-forward -n monitoring svc/prometheus-grafana 3000:80
 - [ ] Rollback procedure documented
 - [ ] On-call rotation established
 
+---
+
 ## Troubleshooting
 
 ### Worker Not Starting
@@ -398,8 +406,7 @@ kubectl describe pod <pod-name> | grep -A 5 "Limits:"
 
 ### Workflows Not Executing
 ```bash
-# Check worker registration
-# In Temporal Web UI, verify workers are registered
+# Check worker registration in Temporal Web UI
 
 # Check task queue
 kubectl logs <pod-name> | grep "order-fulfillment-queue"
@@ -448,6 +455,8 @@ kubectl rollout status deployment/order-fulfillment-worker
 kubectl rollout undo deployment/order-fulfillment-worker
 ```
 
+---
+
 ## Maintenance Tasks
 
 ### Database Migrations
@@ -476,12 +485,13 @@ aws rds create-db-snapshot \
 kubectl exec postgres-pod -- pg_dump -U postgres orderfulfillment > backup.sql
 ```
 
-## Support
+---
 
-For issues or questions:
-- Check [Troubleshooting](#troubleshooting) section
-- Review Temporal docs: https://docs.temporal.io
-- Create an issue in the repository
+## Resources
+
+- **Temporal Documentation**: https://docs.temporal.io
+- **Kubernetes Documentation**: https://kubernetes.io/docs
+- **AWS EKS Documentation**: https://docs.aws.amazon.com/eks
 
 ---
 

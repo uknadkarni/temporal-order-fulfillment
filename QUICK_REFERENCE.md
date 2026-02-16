@@ -132,29 +132,29 @@ docker system prune -f
 
 ---
 
-## 🎯 Demo Workflow
+## 🎯 Testing Workflows
 
-**For interview demos:**
+**To test the system:**
 
-1. **Start clean**:
+1. **Start fresh**:
    ```bash
    ./teardown.sh --clean
    ./start.sh
    ./mvnw clean package && ./mvnw spring-boot:run
    ```
 
-2. **Run demo**:
+2. **Run a workflow**:
    ```bash
    # In new terminal:
    ./mvnw exec:java -Dexec.mainClass="com.example.orderfulfillment.starter.StandaloneWorkflowStarter"
    ```
 
-3. **Show in Temporal UI**:
+3. **View in Temporal UI**:
    - Open http://localhost:8080
    - Click workflow → Event History
-   - Explain compensation logic
+   - View activity execution and compensation logic
 
-4. **Run multiple workflows** (show failures):
+4. **Run multiple workflows** (test failure scenarios):
    ```bash
    for i in {1..10}; do
      ./mvnw exec:java -Dexec.mainClass="com.example.orderfulfillment.starter.StandaloneWorkflowStarter"
@@ -162,7 +162,7 @@ docker system prune -f
    done
    ```
 
-5. **Cleanup after demo**:
+5. **Cleanup**:
    ```bash
    # Ctrl+C to stop worker
    ./teardown.sh --clean
@@ -174,10 +174,10 @@ docker system prune -f
 
 - **Setup**: [SETUP.md](SETUP.md) - Complete setup guide
 - **Teardown**: [TEARDOWN.md](TEARDOWN.md) - Shutdown procedures  
-- **Demo Script**: [POC_NOTES.md](POC_NOTES.md) - Interview talking points
-- **Quick Start**: [QUICKSTART.md](QUICKSTART.md) - 5-minute guide
+- **Quick Start**: [QUICKSTART.md](QUICKSTART.md) - Quick reference guide
 - **Architecture**: [ARCHITECTURE.md](ARCHITECTURE.md) - System design
+- **Deployment**: [DEPLOYMENT.md](DEPLOYMENT.md) - Deployment options
 
 ---
 
-**Keep this handy during development and demos! 📋**
+**Keep this handy during development! 📋**
