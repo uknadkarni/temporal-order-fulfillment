@@ -1,0 +1,21 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 50
+      minimum-idle: 20
+
+temporal:
+  server:
+    host: ${TEMPORAL_SERVER_HOST}
+    port: ${TEMPORAL_SERVER_PORT}
+  namespace: ${TEMPORAL_NAMESPACE:production}
+  task-queue: ${TEMPORAL_TASK_QUEUE:order-fulfillment-queue}
+
+logging:
+  level:
+    root: INFO
+    com.example.orderfulfillment: INFO
+    io.temporal: WARN

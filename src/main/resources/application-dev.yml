@@ -1,0 +1,17 @@
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/orderfulfillment
+    username: orderfulfillment
+    password: orderfulfillment
+
+temporal:
+  server:
+    host: localhost
+    port: 7233
+  namespace: default
+
+logging:
+  level:
+    root: DEBUG
+    com.example.orderfulfillment: DEBUG
+    io.temporal: DEBUG

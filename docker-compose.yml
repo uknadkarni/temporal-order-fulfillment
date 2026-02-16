@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database (for Order Fulfillment app only)
+  postgres:
+    image: postgres:15-alpine
+    container_name: order-fulfillment-postgres
+    environment:
+      POSTGRES_DB: orderfulfillment
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - order-fulfillment-network
+
+  # Temporal Server (all-in-one, uses PostgreSQL for persistence)
+  temporal:
+    image: temporalio/auto-setup:latest
+    container_name: temporal-server
+    depends_on:
+      - postgres
+    environment:
+      - DB=postgres12
+      - DB_PORT=5432
+      - POSTGRES_USER=admin
+      - POSTGRES_PWD=admin
+      - POSTGRES_SEEDS=postgres
+    ports:
+      - "7233:7233"
+    networks:
+      - order-fulfillment-network
+    healthcheck:
+      test: ["CMD", "tctl", "--address", "temporal:7233", "cluster", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # Temporal Web UI
+  temporal-web:
+    image: temporalio/ui:latest
+    container_name: temporal-web
+    depends_on:
+      - temporal
+    environment:
+      - TEMPORAL_ADDRESS=temporal:7233
+      - TEMPORAL_CORS_ORIGINS=http://localhost:3000
+    ports:
+      - "8080:8080"
+    networks:
+      - order-fulfillment-network
+
+  # Order Fulfillment Worker (optional - for running worker in Docker)
+  # Uncomment when you have built the Docker image: docker build -t order-fulfillment-worker:latest .
+  # order-fulfillment-worker:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile
+  #   container_name: order-fulfillment-worker
+  #   depends_on:
+  #     - postgres
+  #     - temporal
+  #   environment:
+  #     - SPRING_PROFILES_ACTIVE=dev
+  #     - DB_HOST=postgres
+  #     - DB_PORT=5432
+  #     - DB_NAME=orderfulfillment
+  #     - DB_USERNAME=orderfulfillment
+  #     - DB_PASSWORD=orderfulfillment
+  #     - TEMPORAL_SERVER_HOST=temporal
+  #     - TEMPORAL_SERVER_PORT=7233
+  #     - TEMPORAL_NAMESPACE=default
+  #   ports:
+  #     - "8081:8081"  # Actuator/metrics endpoint
+  #   networks:
+  #     - order-fulfillment-network
+  #   restart: unless-stopped
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  order-fulfillment-network:
+    driver: bridge
